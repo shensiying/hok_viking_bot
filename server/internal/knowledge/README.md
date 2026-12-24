@@ -14,7 +14,7 @@
 
 第一阶段暂不实现真实知识检索、真实知识业务表、审核发布流程和真实攻略内容。
 
-知识模块实现 `app.Module` 接口，由 `cmd/server/main.go` 统一装配，不自行启动 HTTP 服务。
+当前第一阶段仅定义知识数据模型和 API 契约，尚未实现 HTTP Handler 和 `app.Module` 接口。后续实现接口处理逻辑时，由 `cmd/server/main.go` 统一装配知识模块，不自行启动 HTTP 服务。
 
 ## 2. 目录结构
 
@@ -61,7 +61,7 @@ C、E、F 应使用这份统一测试数据进行接口联调，不要分别创�
 | 类型值 | 含义 |
 |---|---|
 | hero | 英雄知识 |
-| hero_combo | 英雄连招 |
+| hero_combo | 英雄组合（多个英雄之间的组合搭配与协同关系，不表示单个英雄的技能连招） |
 | team_comp | 阵容知识 |
 | matchup_scene | 对局场景 |
 | gameplay_guide | 玩法攻略 |
@@ -114,171 +114,52 @@ C、E、F 应使用这份统一测试数据进行接口联调，不要分别创�
 
 游戏版本变化不等于内容修订，内容修改也不应通过修改 `knowledge_id` 表示。
 
-AI 引用建议至少记录 `knowledge_id`、游戏版本和 `revision`，以便准确定位被引用的知识内容。
-
 ## 4. 搜索与详情接口约定
 
-以下为第一阶段接口契约草案，需要与 F、C、E 联调确认。
+知识搜索和详情接口的完整契约统一维护在公共 API 文档中，避免模块 README 与公共文档重复维护。
 
-所有接口遵循项目公共 HTTP 规范：
+- 公共接口契约：[docs/api/knowledge.md](../../../docs/api/knowledge.md)
+- 公共 HTTP 响应规范：[docs/api/README.md](../../../docs/api/README.md)
 
-- API 前缀为 `/api/v1`。
-- 请求和响应使用 JSON。
-- 成功响应使用统一的 `trace_id` 和 `data`。
-- 失败响应使用统一的 `trace_id` 和 `error`。
-- 不允许知识模块自行定义公共响应外壳。
+当前约定的接口：
 
-具体规范见：
+- 搜索：`GET /api/v1/knowledge/search`
+- 详情：`GET /api/v1/knowledge/{knowledge_id}`
 
-`docs/api/README.md`
+接口请求参数、响应字段、JSON 样例、错误码和鉴权约定均以公共 API 文档为准。
 
-### 4.1 知识搜索接口
-
-**请求方式：**
-
-`GET /api/v1/knowledge/search`
-
-查询参数：
-
-| 参数 | 必填 | 类型 | 说明 |
-|---|---|---|---|
-| q | 是 | string | 搜索关键词 |
-| type | 否 | string | 知识类型筛选 |
-| game_version | 否 | string | 适用游戏版本筛选 |
-| page | 否 | int | 页码，默认 1 |
-| page_size | 否 | int | 每页数量，默认 10 |
-
-搜索列表建议返回以下字段：
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| knowledge_id | string | 知识 ID |
-| title | string | 知识标题 |
-| type | string | 知识类型 |
-| summary | string | 知识摘要 |
-| game_versions | array | 适用游戏版本 |
-| revision | int | 内容修订号 |
-**测试数据说明：**
-
-当前搜索响应中的 `k001` 为第一阶段联调测试数据。
-联调阶段允许搜索接口返回该测试数据，以便验证搜索与详情接口的关联关系。
-
-正式环境中，搜索接口原则上只返回 `published` 状态的知识，
-不应将 `draft`、`pending_review` 或 `offline` 状态的知识展示给普通用户。
-**成功响应示例：**
-
-```json
-{
-  "trace_id": "test-request",
-  "data": {
-    "items": [
-      {
-        "knowledge_id": "k001",
-        "title": "测试用：李白英雄玩法",
-        "type": "hero",
-        "summary": "用于验证知识搜索、详情查询和 AI 引用的数据，不代表真实攻略。",
-        "game_versions": [
-          "TEST_VERSION"
-        ],
-        "revision": 1
-      }
-    ],
-    "total": 1,
-    "page": 1,
-    "page_size": 10
-  }
-}
-```
-
-**无搜索结果时：**
-
-搜索无结果属于正常业务情况，不应返回 HTTP 404。
-
-建议返回 HTTP 200：
-
-```json
-{
-  "trace_id": "test-request",
-  "data": {
-    "items": [],
-    "total": 0,
-    "page": 1,
-    "page_size": 10
-  }
-}
-```
-
-### 4.2 知识详情接口
-
-**请求方式：**
-
-`GET /api/v1/knowledge/{knowledge_id}`
-
-路径参数：
-
-| 参数 | 类型 | 说明 |
-|---|---|---|
-| knowledge_id | string | 知识稳定 ID |
-
-例如：
-
-`GET /api/v1/knowledge/k001`
-
-详情成功时返回完整知识数据，包括：
-
-- knowledge_id
-- title
-- type
-- summary
-- content
-- source
-- game_versions
-- revision
-- status
-- updated_at
-
-**知识不存在时：**
-
-返回 HTTP 404，使用项目公共错误码：
-
-`not_found`
-
-错误响应示例：
-
-```json
-{
-  "trace_id": "test-request",
-  "error": {
-    "code": "not_found",
-    "message": "知识不存在"
-  }
-}
-```
-### 4.2.1 AI 知识引用约定
+### 4.1 AI 知识引用约定
 
 AI 回答引用知识时，使用以下字段定位知识内容：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| knowledge_id | string | 知识稳定 ID |
+| knowledge_id | string | 知识稳定 ID，用于定位知识条目 |
+| title | string | 知识标题，用于 AI 回答中展示引用名称 |
 | game_version | string | 本次引用对应的具体游戏版本 |
 | revision | int | 本次引用对应的内容修订号 |
 
 其中：
 
-- `knowledge_id` 用于定位知识条目。
-- `game_version` 用于区分适用的游戏版本。
-- `revision` 用于区分同一知识在同一版本下的内容修订。
-- 游戏版本更新不等于内容修订号自动增加。
-- 内容修改时，应通过 revision 区分不同修订版本。
+- `knowledge_id` 是知识条目的稳定标识。
+- `title` 用于在 AI 回答中展示引用标题，不作为知识定位依据。
+- `game_version` 记录本次引用时对应的具体游戏版本。
+- `revision` 记录本次引用时对应的内容修订号。
+- 游戏版本更新不等于内容修订号自动增加；内容修改时，应通过 revision 区分不同修订。
+- 用户点击 AI 回答中的知识引用时，前端只需传递 `knowledge_id`，通过知识详情接口获取内容；`game_version` 和 `revision` 用于记录引用产生时的版本和修订状态。
 
 第一阶段统一测试引用：
 
-- knowledge_id：k001
-- game_version：TEST_VERSION
-- revision：1
+```json
+{
+  "knowledge_id": "k001",
+  "title": "测试用：李白英雄玩法",
+  "game_version": "TEST_VERSION",
+  "revision": 1
+}
+```
 
-### 4.3 鉴权约定
+### 4.2 鉴权约定
 
 第一阶段建议采用以下鉴权方式：
 
@@ -352,7 +233,9 @@ AI 回答引用知识时，使用以下字段定位知识内容：
 
 模块关系约定：
 
-1. 英雄通过 `hero_id` 与知识建立关联。
+1. 一个英雄可以关联多篇知识。例如英雄 ID `h001` 可以同时关联玩法攻略 `k001` 和出装攻略 `k002`。
+   - `h001 → k001`：李白玩法攻略。
+   - `h001 → k002`：李白出装攻略（仅为示意，非正式知识数据）。
 2. 知识通过 `knowledge_id` 标识。
 3. AI 引用通过 `knowledge_id`、游戏版本和 `revision` 定位具体内容。
 4. OpenViking URI 与 `knowledge_id` 是不同概念，不可混用。
