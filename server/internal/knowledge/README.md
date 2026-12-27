@@ -209,9 +209,10 @@ AI 回答引用知识时，使用以下字段定位知识内容：
 
 知识相关字段：
 
-| 字段 | Go 类型 | 数据库类型建议 | 说明 |
+| 字段 | Go 类型 | 数据库类型建议 | 约束与说明 |
 |---|---|---|---|
-| knowledge_id | string | TEXT | 知识稳定 ID |
+| id | —（仅持久化层） | UUID | 内部主键，PRIMARY KEY，由 PostgreSQL 默认使用 `gen_random_uuid()` 生成 |
+| knowledge_id | string | TEXT | 对外稳定 ID，由 D（知识条目创建方）生成并确保唯一，设置 UNIQUE 约束 |
 | title | string | TEXT | 知识标题 |
 | type | string | TEXT | 知识类型 |
 | summary | string | TEXT | 知识摘要 |
@@ -219,7 +220,15 @@ AI 回答引用知识时，使用以下字段定位知识内容：
 | status | string | TEXT | 生命周期状态 |
 | updated_at | time.Time | TIMESTAMPTZ | 更新时间 |
 
-具体主键生成方式、索引设计和业务表结构需要后续评审确认。
+主键与 ID 使用约定：
+
+1. **内部主键 `id`**：使用 PostgreSQL `UUID` 类型，由数据库通过 `DEFAULT gen_random_uuid()` 自动生成。
+2. **对外稳定 ID `knowledge_id`**：使用 `TEXT` 类型，由 D 负责生成并确保唯一，设置唯一约束。第一阶段统一测试数据继续使用 `k001`。
+3. **关联关系**：知识相关关联表的外键引用知识表内部主键 `id`，不使用 `knowledge_id` 作为数据库外键。
+4. **内容修订**：同一条知识内容更新时，保持 `knowledge_id` 不变，通过 `revision` 区分不同修订。
+5. **接口边界**：搜索、详情 API 和 Agent 引用统一使用字符串 `knowledge_id`，不向外暴露内部 UUID。
+
+索引设计和完整业务表结构暂不在第一阶段确定。
 
 ### 5.3 模块关系与责任人
 
